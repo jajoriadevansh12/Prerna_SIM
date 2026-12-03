@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
+import { MongoModule } from './mongo/mongo.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { StoresModule } from './stores/stores.module';
@@ -27,6 +28,7 @@ import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
       },
     ]),
     PrismaModule,
+    MongoModule,
     AuthModule,
     UsersModule,
     StoresModule,

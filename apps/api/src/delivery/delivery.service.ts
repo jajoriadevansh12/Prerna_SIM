@@ -6,14 +6,15 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CompletedDeliveriesService } from '../mongo/completed-deliveries.service';
 import { OrdersService } from '../orders/orders.service';
 import { TrackingGateway } from './tracking.gateway';
 import { OrderStatus, Role, DeliveryStatus, Prisma } from '@prisma/client';
 import { datasetStore, type DatasetOrder } from '../common/dataset-store';
+import { UpdateDeliveryProfileDto } from './dto/delivery.dto';
 
-/** Orders a delivery partner may claim (nothing assigned yet, not cancelled/delivered). */
+/** Orders a delivery partner may claim (merchant must accept first, nothing assigned yet, not cancelled/delivered). */
 const ACCEPTABLE_ORDER_STATUSES: OrderStatus[] = [
-  OrderStatus.PENDING,
   OrderStatus.CONFIRMED,
   OrderStatus.PREPARING,
   OrderStatus.READY_FOR_PICKUP,
@@ -25,6 +26,7 @@ export class DeliveryService {
     private prisma: PrismaService,
     private ordersService: OrdersService,
     private trackingGateway: TrackingGateway,
+    private completedDeliveries: CompletedDeliveriesService,
   ) {}
 
   private toRiderOrder(order: DatasetOrder) {
@@ -102,7 +104,6 @@ export class DeliveryService {
             OrderStatus.READY_FOR_PICKUP,
             OrderStatus.PREPARING,
             OrderStatus.CONFIRMED,
-            OrderStatus.PENDING,
           ],
         },
         deliveryAssignment: null,
@@ -129,7 +130,10 @@ export class DeliveryService {
       if (!order) {
         throw new NotFoundException('Order not found');
       }
-      if (!['PENDING', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.orderStatus)) {
+      if (order.orderStatus === 'PENDING') {
+        throw new BadRequestException('Order must be accepted by the merchant before a delivery partner can accept it');
+      }
+      if (!['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.orderStatus)) {
         throw new ConflictException('Order is already accepted by another rider');
       }
       const store = datasetStore.getStoreById(order.store.storeId);
@@ -163,12 +167,17 @@ export class DeliveryService {
         id: true,
         customerId: true,
         orderNumber: true,
+        status: true,
         store: { select: { latitude: true, longitude: true } },
       },
     });
 
     if (!order) {
       throw new NotFoundException('Order not found');
+    }
+
+    if (order.status === OrderStatus.PENDING) {
+      throw new BadRequestException('Order must be accepted by the merchant before a delivery partner can accept it');
     }
 
     const alreadyTakenMessage = 'Order is already accepted by another rider';
@@ -222,7 +231,8 @@ export class DeliveryService {
         });
 
         return newAssignment;
-      });
+      },
+      { maxWait: 10000, timeout: 20000 });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException(alreadyTakenMessage);
@@ -427,6 +437,13 @@ export class DeliveryService {
   }
 
   async getDeliveryHistory(userId: string) {
+    if (this.completedDeliveries.isConnected()) {
+      const mongoHistory = await this.completedDeliveries.getPartnerHistory(userId);
+      if (mongoHistory && mongoHistory.length > 0) {
+        return mongoHistory;
+      }
+    }
+
     if (!this.prisma.isConnected) {
       return datasetStore
         .getOrders()
@@ -484,10 +501,68 @@ export class DeliveryService {
 
   async toggleAvailability(userId: string) {
     const partner = await this.getDeliveryPartnerProfile(userId);
+    if (!this.prisma.isConnected) {
+      return { ...partner, isAvailable: !partner.isAvailable };
+    }
 
     return this.prisma.deliveryPartner.update({
       where: { id: partner.id },
       data: { isAvailable: !partner.isAvailable },
     });
+  }
+
+  async updateDeliveryPartnerProfile(userId: string, dto: UpdateDeliveryProfileDto) {
+    const cleanVehicleNumber =
+      dto.vehicleNumber !== undefined ? dto.vehicleNumber.trim().toUpperCase() : undefined;
+    const cleanVehicleType =
+      dto.vehicleType !== undefined ? dto.vehicleType.trim() : undefined;
+    const cleanName = dto.name !== undefined ? dto.name.trim() : undefined;
+    const cleanPhone = dto.phone !== undefined ? dto.phone.trim() : undefined;
+
+    if (!this.prisma.isConnected) {
+      const current = await this.getDeliveryPartnerProfile(userId);
+      return {
+        ...current,
+        ...(cleanVehicleType !== undefined && { vehicleType: cleanVehicleType }),
+        ...(cleanVehicleNumber !== undefined && { vehicleNumber: cleanVehicleNumber }),
+        ...(dto.isAvailable !== undefined && { isAvailable: dto.isAvailable }),
+        user: {
+          ...current.user,
+          ...(cleanName !== undefined && { name: cleanName }),
+          ...(cleanPhone !== undefined && { phone: cleanPhone }),
+        },
+      };
+    }
+
+    const partner = await this.getDeliveryPartnerProfile(userId);
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (cleanName !== undefined || cleanPhone !== undefined) {
+          await tx.user.update({
+            where: { id: userId },
+            data: {
+              ...(cleanName !== undefined && { name: cleanName }),
+              ...(cleanPhone !== undefined && { phone: cleanPhone }),
+            },
+          });
+        }
+
+        return tx.deliveryPartner.update({
+          where: { id: partner.id },
+          data: {
+            ...(cleanVehicleType !== undefined && { vehicleType: cleanVehicleType }),
+            ...(cleanVehicleNumber !== undefined && { vehicleNumber: cleanVehicleNumber }),
+            ...(dto.isAvailable !== undefined && { isAvailable: dto.isAvailable }),
+          },
+          include: {
+            user: {
+              select: { id: true, name: true, email: true, phone: true, role: true },
+            },
+          },
+        });
+      },
+      { maxWait: 10000, timeout: 20000 },
+    );
   }
 }

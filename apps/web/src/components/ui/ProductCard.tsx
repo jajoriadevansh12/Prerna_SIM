@@ -28,9 +28,9 @@ export default function ProductCard({ product }: ProductCardProps) {
   const available = product.inventory?.availableQty ?? 10;
   const isOutOfStock = available <= 0;
 
-  const imageUrl =
-    product.images?.[0]?.url ||
-    'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80';
+  const fallbackImage =
+    'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
+  const [imgSrc, setImgSrc] = useState(product.images?.[0]?.url || fallbackImage);
 
   const discountPercent =
     product.mrp > product.price
@@ -86,8 +86,11 @@ export default function ProductCard({ product }: ProductCardProps) {
         {/* Image Container with Badges */}
         <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#FDF1E6] mb-3">
           <img
-            src={imageUrl}
+            src={imgSrc}
             alt={product.name}
+            onError={() => {
+              if (imgSrc !== fallbackImage) setImgSrc(fallbackImage);
+            }}
             className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
           />

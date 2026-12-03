@@ -27,11 +27,12 @@ import { OrderGpsTrackingMap } from '@/components/orders/OrderGpsTrackingMap';
 import { useOrderTracking } from '@/lib/hooks/useOrderTracking';
 
 // Customer-facing delivery flow. Maps onto the existing OrderStatus enum (no new statuses):
-// PENDING/CONFIRMED/PREPARING/READY_FOR_PICKUP -> waiting, ASSIGNED -> accepted,
-// PICKED_UP -> rider started, OUT_FOR_DELIVERY -> on the way / reached, DELIVERED.
+// PENDING -> merchant acceptance, CONFIRMED/PREPARING/READY_FOR_PICKUP -> finding rider,
+// ASSIGNED -> rider accepted, PICKED_UP -> rider started, OUT_FOR_DELIVERY -> on the way / reached, DELIVERED.
 const ORDER_STEPS = [
   { key: 'ORDER_PLACED', label: 'Order Placed', desc: 'Your order has been received' },
-  { key: 'PENDING', label: 'Waiting for Delivery Partner', desc: 'Finding a delivery partner near you' },
+  { key: 'STORE_ACCEPTANCE', label: 'Store Acceptance', desc: 'Merchant reviews and accepts your order' },
+  { key: 'FINDING_RIDER', label: 'Finding Delivery Partner', desc: 'Locating a nearby delivery partner' },
   { key: 'ACCEPTED', label: 'Delivery Partner Assigned', desc: 'A rider has accepted your order' },
   { key: 'RIDER_STARTED', label: 'Your Rider Is On The Way', desc: 'Rider has started towards you' },
   { key: 'ON_THE_WAY', label: 'Order Is On The Way', desc: 'Rider is heading to your location' },
@@ -106,7 +107,10 @@ export default function OrderTrackingPage() {
   const effectiveStatus: string = liveStatus || order.status;
   const isCancelled = effectiveStatus === 'CANCELLED';
   const hasAssignment = !!order.deliveryAssignment;
-  const isWaitingForPartner = !hasAssignment && WAITING_STATUSES.includes(order.status);
+  const isWaitingForMerchant = !isCancelled && effectiveStatus === 'PENDING';
+  const isFindingPartner =
+    !isCancelled && !hasAssignment && ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(effectiveStatus);
+  const isWaitingForPartner = isFindingPartner;
   // Show the customer map as soon as the rider accepts the order.
   const trackingUnlocked =
     hasAssignment && ['ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(effectiveStatus) && !isCancelled;
@@ -115,11 +119,13 @@ export default function OrderTrackingPage() {
       ? riderEvent.stage === REACHED_MARKER
       : order.deliveryAssignment?.notes === REACHED_MARKER;
 
-  let currentStatusIndex = 1; // waiting for delivery partner
-  if (effectiveStatus === 'DELIVERED') currentStatusIndex = 6;
-  else if (effectiveStatus === 'OUT_FOR_DELIVERY') currentStatusIndex = reachedDestination ? 5 : 4;
-  else if (effectiveStatus === 'PICKED_UP') currentStatusIndex = 3;
-  else if (effectiveStatus === 'ASSIGNED') currentStatusIndex = 2;
+  let currentStatusIndex = 0; // order placed
+  if (effectiveStatus === 'DELIVERED') currentStatusIndex = 7;
+  else if (effectiveStatus === 'OUT_FOR_DELIVERY') currentStatusIndex = reachedDestination ? 6 : 5;
+  else if (effectiveStatus === 'PICKED_UP') currentStatusIndex = 4;
+  else if (effectiveStatus === 'ASSIGNED') currentStatusIndex = 3;
+  else if (isFindingPartner) currentStatusIndex = 2;
+  else if (isWaitingForMerchant) currentStatusIndex = 1;
   const canCancel = !hasAssignment && (order.status === 'PENDING' || order.status === 'CONFIRMED');
 
   const handleCancelOrder = async () => {
@@ -179,10 +185,20 @@ export default function OrderTrackingPage() {
                   ? 'bg-red-100 text-red-700'
                   : effectiveStatus === 'DELIVERED'
                   ? 'bg-emerald-100 text-emerald-700'
-                  : 'bg-amber-100 text-[#D9700F]'
+                  : isWaitingForMerchant
+                  ? 'bg-amber-100 text-amber-800'
+                  : isFindingPartner
+                  ? 'bg-orange-100 text-[#D9700F]'
+                  : 'bg-emerald-100 text-emerald-800'
               }`}
             >
-              {isWaitingForPartner ? 'WAITING FOR DELIVERY PARTNER' : effectiveStatus.replace(/_/g, ' ')}
+              {isCancelled
+                ? 'CANCELLED'
+                : isWaitingForMerchant
+                ? 'AWAITING STORE ACCEPTANCE'
+                : isFindingPartner
+                ? 'FINDING DELIVERY PARTNER'
+                : effectiveStatus.replace(/_/g, ' ')}
             </span>
           </div>
           <p className="text-xs text-[#8C6D53] mt-1">
@@ -226,8 +242,30 @@ export default function OrderTrackingPage() {
         </div>
       )}
 
-      {/* Before a delivery partner accepts: clean waiting screen only (no map, no rider data) */}
-      {isWaitingForPartner && !isCancelled && (
+      {/* 1. Waiting for store / merchant acceptance */}
+      {isWaitingForMerchant && !isCancelled && (
+        <div className="bg-white rounded-3xl p-8 border border-[#F0DEC8] shadow-card text-center space-y-4">
+          <div className="relative w-20 h-20 mx-auto">
+            <span className="absolute inset-0 rounded-full bg-amber-100 animate-ping" />
+            <div className="relative w-20 h-20 rounded-full bg-amber-50 border-2 border-amber-300 text-amber-700 flex items-center justify-center">
+              <Store className="w-8 h-8" />
+            </div>
+          </div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-black text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
+            <Clock className="w-3.5 h-3.5" /> Order Placed • Awaiting Store Acceptance
+          </div>
+          <div>
+            <h2 className="text-xl font-black text-[#6B3A0A]">Store Reviewing Your Order</h2>
+            <p className="text-sm text-[#8C6D53] mt-1">The merchant is checking item availability and preparing to accept.</p>
+          </div>
+          <p className="text-xs text-[#A66C3E] max-w-md mx-auto">
+            Delivery partner search will automatically begin as soon as the merchant accepts your order.
+          </p>
+        </div>
+      )}
+
+      {/* 2. Before a delivery partner accepts: clean waiting screen only (no map, no rider data) */}
+      {isFindingPartner && !isCancelled && (
         <div className="bg-white rounded-3xl p-8 border border-[#F0DEC8] shadow-card text-center space-y-4">
           <div className="relative w-20 h-20 mx-auto">
             <span className="absolute inset-0 rounded-full bg-orange-100 animate-ping" />
@@ -236,11 +274,11 @@ export default function OrderTrackingPage() {
             </div>
           </div>
           <div className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Order Confirmed
+            <CheckCircle2 className="w-3.5 h-3.5" /> Store Accepted Order
           </div>
           <div>
             <h2 className="text-xl font-black text-[#6B3A0A]">Waiting for Delivery Partner</h2>
-            <p className="text-sm text-[#8C6D53] mt-1">Finding a delivery partner for your order...</p>
+            <p className="text-sm text-[#8C6D53] mt-1">Store accepted! Finding a nearby delivery partner for your order...</p>
           </div>
           <p className="text-xs text-[#A66C3E] max-w-md mx-auto">
             Live tracking will appear here automatically as soon as a delivery partner accepts your order. You don't
@@ -366,7 +404,11 @@ export default function OrderTrackingPage() {
               <span>Live Delivery Timeline</span>
             </h2>
             <span className="text-xs font-bold text-[#D9700F] bg-[#FFF2E5] px-3 py-1 rounded-full border border-[#D9700F]/30">
-              {isWaitingForPartner ? 'Awaiting rider' : '⚡ Rider assigned'}
+              {isWaitingForMerchant
+                ? '⏳ Awaiting Store Acceptance'
+                : isFindingPartner
+                ? '🔍 Finding Delivery Partner'
+                : '⚡ Rider Assigned'}
             </span>
           </div>
 

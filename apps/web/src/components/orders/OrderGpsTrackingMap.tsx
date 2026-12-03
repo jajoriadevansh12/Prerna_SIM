@@ -6,7 +6,6 @@ import type { RiderLiveEvent } from '@/lib/hooks/useOrderTracking';
 import {
   distanceAlongRoute,
   fetchRoadRoute,
-  formatDistance,
   isValidCoord,
   pointAtDistance,
   routeLength,
@@ -317,7 +316,18 @@ export function OrderGpsTrackingMap({
     : orderStatus === 'PICKED_UP'
     ? 'Your rider is on the way'
     : 'Your delivery partner has been assigned';
-  const etaSeconds = Math.max(0, Math.ceil((SIMULATION_DURATION_MS - elapsedMs) / 1000));
+  const progressEtaSeconds =
+    displayProgress !== null
+      ? Math.max(0, Math.round((SIMULATION_DURATION_MS / 1000) * (1 - displayProgress / 100)))
+      : Math.max(0, Math.ceil((SIMULATION_DURATION_MS - elapsedMs) / 1000));
+  const etaSeconds = progressEtaSeconds;
+  const formatEtaText = (secs: number) => {
+    if (reachedDestination || secs <= 10) return 'Arriving Now';
+    if (secs < 60) return `Est. ${secs} sec left`;
+    const mins = Math.floor(secs / 60);
+    const remSecs = secs % 60;
+    return remSecs >= 15 ? `Est. ${mins}m ${remSecs}s left` : `Est. ${Math.max(1, Math.ceil(secs / 60))} min left`;
+  };
   const etaLabel = etaSeconds <= 10 ? 'Arriving Now' : `Reaching in ${Math.max(1, Math.ceil(etaSeconds / 60))} min`;
 
   return (
@@ -400,7 +410,7 @@ export function OrderGpsTrackingMap({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-bold text-[#6B3A0A]">
             <span>Route progress: {displayProgress ?? 0}%</span>
-            <span>{displayRemaining !== null ? `${formatDistance(displayRemaining)} remaining` : ''}</span>
+            <span>{formatEtaText(etaSeconds)}</span>
           </div>
           <div className="h-2.5 bg-[#F7E3CF] rounded-full overflow-hidden">
             <div

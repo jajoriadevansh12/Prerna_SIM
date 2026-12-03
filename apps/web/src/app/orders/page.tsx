@@ -35,9 +35,15 @@ export default function OrdersPage() {
   };
 
   const statusLabel: Record<string, string> = {
-    PENDING: 'Pending', CONFIRMED: 'Confirmed', ASSIGNED: 'Rider Assigned',
-    PICKED_UP: 'Picked Up', OUT_FOR_DELIVERY: 'On the Way!',
-    DELIVERED: 'Delivered ✓', CANCELLED: 'Cancelled',
+    PENDING: 'Awaiting Store Acceptance',
+    CONFIRMED: 'Store Accepted • Finding Partner',
+    PREPARING: 'Preparing • Finding Partner',
+    READY_FOR_PICKUP: 'Ready for Pickup',
+    ASSIGNED: 'Rider Assigned',
+    PICKED_UP: 'Picked Up',
+    OUT_FOR_DELIVERY: 'On the Way!',
+    DELIVERED: 'Delivered ✓',
+    CANCELLED: 'Cancelled',
   };
 
   const getStatusBadge = (status: string) => {

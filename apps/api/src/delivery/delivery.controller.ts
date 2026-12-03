@@ -14,6 +14,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role, OrderStatus } from '@prisma/client';
+import { UpdateDeliveryProfileDto } from './dto/delivery.dto';
 
 @ApiTags('Delivery')
 @ApiBearerAuth()
@@ -78,5 +79,20 @@ export class DeliveryController {
   @ApiOperation({ summary: 'Toggle delivery partner availability on/off' })
   async toggleAvailability(@CurrentUser() user: any) {
     return this.deliveryService.toggleAvailability(user.id);
+  }
+
+  @Get('profile')
+  @ApiOperation({ summary: 'Get delivery partner profile and vehicle details' })
+  async getProfile(@CurrentUser() user: any) {
+    return this.deliveryService.getDeliveryPartnerProfile(user.id);
+  }
+
+  @Patch('profile')
+  @ApiOperation({ summary: 'Update delivery partner profile, phone, and vehicle details' })
+  async updateProfile(
+    @CurrentUser() user: any,
+    @Body() dto: UpdateDeliveryProfileDto,
+  ) {
+    return this.deliveryService.updateDeliveryPartnerProfile(user.id, dto);
   }
 }

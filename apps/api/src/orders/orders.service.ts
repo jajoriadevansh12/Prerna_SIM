@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CompletedDeliveriesService } from '../mongo/completed-deliveries.service';
 import { PaymentService } from './payments/payment.service';
 import { CheckoutDto, UpdateOrderStatusDto } from './dto/order.dto';
 import { OrderStatus, PaymentStatus, Role, DeliveryStatus } from '@prisma/client';
@@ -17,6 +18,7 @@ export class OrdersService {
   constructor(
     private prisma: PrismaService,
     private paymentService: PaymentService,
+    private completedDeliveries: CompletedDeliveriesService,
   ) {}
 
   async checkout(userId: string, dto: CheckoutDto) {
@@ -317,114 +319,118 @@ export class OrdersService {
     );
 
     // 4. Atomic Transaction: Check stock, deduct inventory, create order, items, payment, history, clear cart
-    const order = await this.prisma.$transaction(async (tx) => {
-      // Check and atomically decrement inventory for all items
-      for (const item of cart.items) {
-        // Atomically decrement availableQty only if availableQty >= item.quantity
-        // This takes an exclusive row write lock in PostgreSQL, ensuring total concurrency safety
-        const updateResult = await tx.inventory.updateMany({
-          where: {
-            productId: item.productId,
-            availableQty: { gte: item.quantity },
-          },
+    const order = await this.prisma.$transaction(
+      async (tx) => {
+        // Atomically decrement inventory for all items in parallel
+        const updateResults = await Promise.all(
+          cart.items.map((item) =>
+            tx.inventory.updateMany({
+              where: {
+                productId: item.productId,
+                availableQty: { gte: item.quantity },
+              },
+              data: {
+                availableQty: { decrement: item.quantity },
+              },
+            }),
+          ),
+        );
+
+        for (let i = 0; i < cart.items.length; i++) {
+          if (updateResults[i].count === 0) {
+            const item = cart.items[i];
+            const inv = await tx.inventory.findUnique({
+              where: { productId: item.productId },
+            });
+            const currStock = inv?.availableQty ?? 0;
+            throw new BadRequestException(
+              `Insufficient stock for "${item.product.name}". Only ${currStock} available, but you requested ${item.quantity}.`,
+            );
+          }
+        }
+
+        // Batch-create InventoryMovement records in a single query
+        const movements = cart.items
+          .filter((item) => item.product.inventory?.id)
+          .map((item) => ({
+            inventoryId: item.product.inventory!.id,
+            quantity: -item.quantity,
+            type: 'ORDER_RESERVE' as const,
+            reason: `Order ${orderNumber} placed by customer`,
+            referenceId: orderNumber,
+          }));
+
+        if (movements.length > 0) {
+          await tx.inventoryMovement.createMany({ data: movements });
+        }
+
+        // Create Order
+        const newOrder = await tx.order.create({
           data: {
-            availableQty: { decrement: item.quantity },
-          },
-        });
-
-        if (updateResult.count === 0) {
-          const inv = await tx.inventory.findUnique({
-            where: { productId: item.productId },
-          });
-          const currStock = inv?.availableQty ?? 0;
-          throw new BadRequestException(
-            `Insufficient stock for "${item.product.name}". Only ${currStock} available, but you requested ${item.quantity}.`,
-          );
-        }
-
-        const inventory = await tx.inventory.findUnique({
-          where: { productId: item.productId },
-        });
-
-        // Record InventoryMovement
-        if (inventory) {
-          await tx.inventoryMovement.create({
-            data: {
-              inventoryId: inventory.id,
-              quantity: -item.quantity,
-              type: 'ORDER_RESERVE',
-              reason: `Order ${orderNumber} placed by customer`,
-              referenceId: orderNumber,
+            orderNumber,
+            customerId: userId,
+            storeId,
+            addressId: address.id,
+            status: OrderStatus.PENDING,
+            paymentMethod: dto.paymentMethod,
+            paymentStatus: paymentResult.status,
+            subtotal,
+            deliveryFee,
+            tax,
+            discount,
+            total,
+            specialInstructions: dto.specialInstructions,
+            items: {
+              create: cart.items.map((item) => ({
+                productId: item.productId,
+                productName: item.product.name,
+                unitPrice: item.product.price,
+                quantity: item.quantity,
+                subtotal: item.product.price * item.quantity,
+              })),
             },
-          });
-        }
-      }
-
-      // Create Order
-      const newOrder = await tx.order.create({
-        data: {
-          orderNumber,
-          customerId: userId,
-          storeId,
-          addressId: address.id,
-          status: OrderStatus.PENDING,
-          paymentMethod: dto.paymentMethod,
-          paymentStatus: paymentResult.status,
-          subtotal,
-          deliveryFee,
-          tax,
-          discount,
-          total,
-          specialInstructions: dto.specialInstructions,
-          items: {
-            create: cart.items.map((item) => ({
-              productId: item.productId,
-              productName: item.product.name,
-              unitPrice: item.product.price,
-              quantity: item.quantity,
-              subtotal: item.product.price * item.quantity,
-            })),
-          },
-          payment: {
-            create: {
-              method: dto.paymentMethod,
-              status: paymentResult.status,
-              amount: total,
-              transactionRef: paymentResult.transactionRef,
-              rawResponse: paymentResult.rawResponse,
+            payment: {
+              create: {
+                method: dto.paymentMethod,
+                status: paymentResult.status,
+                amount: total,
+                transactionRef: paymentResult.transactionRef,
+                rawResponse: paymentResult.rawResponse,
+              },
             },
-          },
-          statusHistory: {
-            create: {
-              status: OrderStatus.PENDING,
-              changedById: userId,
-              notes: 'Order placed by customer via GPS checkout. Waiting for a delivery partner.',
-            },
-          },
-        },
-        include: {
-          items: true,
-          payment: true,
-          statusHistory: true,
-          store: true,
-          address: true,
-          deliveryAssignment: {
-            include: {
-              deliveryPartner: {
-                include: { user: true },
+            statusHistory: {
+              create: {
+                status: OrderStatus.PENDING,
+                changedById: userId,
+                notes: 'Order placed by customer via GPS checkout. Waiting for merchant acceptance.',
               },
             },
           },
-        },
-      });
+          include: {
+            items: true,
+            payment: true,
+            statusHistory: true,
+            store: true,
+            address: true,
+            deliveryAssignment: {
+              include: {
+                deliveryPartner: {
+                  include: { user: true },
+                },
+              },
+            },
+          },
+        });
 
-      // Clear the user's cart
-      await tx.cartItem.deleteMany({
-        where: { cartId: cart.id },
-      });
+        // Clear the user's cart
+        await tx.cartItem.deleteMany({
+          where: { cartId: cart.id },
+        });
 
-      return newOrder;
-    });
+        return newOrder;
+      },
+      { maxWait: 10000, timeout: 20000 },
+    );
 
     return order;
   }
@@ -681,7 +687,8 @@ export class OrdersService {
       });
 
       return updated;
-    });
+    },
+    { maxWait: 10000, timeout: 20000 });
   }
 
   // State Machine transition validator and executor
@@ -702,6 +709,74 @@ export class OrdersService {
         if (targetStatus === OrderStatus.DELIVERED) {
           found.deliveryAssignment.deliveredAt = new Date().toISOString();
         }
+      }
+      if (targetStatus === OrderStatus.DELIVERED) {
+        const deliveredAt = found.deliveryAssignment?.deliveredAt
+          ? new Date(found.deliveryAssignment.deliveredAt)
+          : new Date();
+        await this.completedDeliveries.archiveOrder({
+          orderId: found.id,
+          orderNumber: found.orderNumber,
+          status: OrderStatus.DELIVERED,
+          deliveredAt,
+          assignedAt: found.deliveryAssignment?.assignedAt
+            ? new Date(found.deliveryAssignment.assignedAt)
+            : null,
+          createdAt: new Date(found.timestamp),
+          billing: {
+            subtotal: found.billing?.subtotal ?? 0,
+            deliveryFee: found.billing?.deliveryFee ?? 0,
+            tax: found.billing?.tax ?? 0,
+            discount: 0,
+            total: found.billing?.totalAmount ?? 0,
+          },
+          payment: found.payment
+            ? {
+                method: found.payment.method,
+                status: found.payment.status,
+                transactionRef: found.payment.transactionId,
+              }
+            : null,
+          customer: {
+            id: found.customer?.userId ?? null,
+            name: found.customer?.name ?? null,
+            email: found.customer?.email ?? null,
+            phone: found.customer?.phone ?? null,
+          },
+          store: {
+            id: found.store?.storeId ?? null,
+            name: found.store?.name ?? null,
+            address: found.store?.address ?? null,
+            latitude: found.store?.latitude ?? null,
+            longitude: found.store?.longitude ?? null,
+          },
+          deliveryAddress: {
+            label: found.deliveryAddress?.label ?? null,
+            street: found.deliveryAddress?.street ?? null,
+            city: found.deliveryAddress?.city ?? null,
+            state: found.deliveryAddress?.state ?? null,
+            postalCode: found.deliveryAddress?.postalCode ?? null,
+            latitude: found.deliveryAddress?.latitude ?? null,
+            longitude: found.deliveryAddress?.longitude ?? null,
+          },
+          deliveryPartner: found.deliveryAssignment
+            ? {
+                id: 'demo-dp-1',
+                userId: currentUser.id,
+                name: found.deliveryAssignment.riderName,
+                phone: found.deliveryAssignment.riderPhone,
+                vehicleType: found.deliveryAssignment.vehicle,
+              }
+            : null,
+          items: (found.items || []).map((item) => ({
+            productId: item.productId,
+            productName: item.name,
+            unitPrice: item.price,
+            quantity: item.quantity,
+            subtotal: item.subtotal,
+          })),
+          notes: notes ?? null,
+        });
       }
       return {
         id: found.id,
@@ -794,7 +869,7 @@ export class OrdersService {
     }
 
     // Perform transition in transaction
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // If cancelled, restore stock
       if (targetStatus === OrderStatus.CANCELLED) {
         for (const item of order.items) {
@@ -889,11 +964,93 @@ export class OrdersService {
           items: true,
           statusHistory: true,
           payment: true,
-          deliveryAssignment: true,
+          store: true,
+          address: true,
+          customer: {
+            select: { id: true, name: true, email: true, phone: true },
+          },
+          deliveryAssignment: {
+            include: {
+              deliveryPartner: {
+                include: { user: true },
+              },
+            },
+          },
         },
       });
 
       return updatedOrder;
-    });
+    },
+    { maxWait: 10000, timeout: 20000 });
+
+    if (targetStatus === OrderStatus.DELIVERED) {
+      const assignment = result.deliveryAssignment;
+      const partner = assignment?.deliveryPartner;
+      await this.completedDeliveries.archiveOrder({
+        orderId: result.id,
+        orderNumber: result.orderNumber,
+        status: result.status,
+        deliveredAt: assignment?.deliveredAt ?? new Date(),
+        assignedAt: assignment?.assignedAt ?? null,
+        pickedUpAt: assignment?.pickedUpAt ?? null,
+        createdAt: result.createdAt,
+        billing: {
+          subtotal: result.subtotal,
+          deliveryFee: result.deliveryFee,
+          tax: result.tax,
+          discount: result.discount,
+          total: result.total,
+        },
+        payment: result.payment
+          ? {
+              method: result.payment.method,
+              status: result.payment.status,
+              transactionRef: result.payment.transactionRef,
+            }
+          : null,
+        customer: {
+          id: result.customer?.id ?? result.customerId,
+          name: result.customer?.name ?? null,
+          email: result.customer?.email ?? null,
+          phone: result.customer?.phone ?? null,
+        },
+        store: {
+          id: result.store?.id ?? result.storeId,
+          name: result.store?.name ?? null,
+          address: result.store?.address ?? null,
+          latitude: result.store?.latitude ?? null,
+          longitude: result.store?.longitude ?? null,
+        },
+        deliveryAddress: {
+          label: result.address?.label ?? null,
+          street: result.address?.street ?? null,
+          city: result.address?.city ?? null,
+          state: result.address?.state ?? null,
+          postalCode: result.address?.postalCode ?? null,
+          latitude: result.address?.latitude ?? null,
+          longitude: result.address?.longitude ?? null,
+        },
+        deliveryPartner: partner
+          ? {
+              id: partner.id,
+              userId: partner.userId,
+              name: partner.user?.name ?? null,
+              phone: partner.user?.phone ?? null,
+              vehicleType: partner.vehicleType,
+              vehicleNumber: partner.vehicleNumber,
+            }
+          : null,
+        items: (result.items || []).map((item) => ({
+          productId: item.productId,
+          productName: item.productName,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+          subtotal: item.subtotal,
+        })),
+        notes: notes ?? null,
+      });
+    }
+
+    return result;
   }
 }

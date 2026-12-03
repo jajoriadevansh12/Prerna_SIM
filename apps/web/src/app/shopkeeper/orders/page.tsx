@@ -241,23 +241,28 @@ export default function ShopkeeperOrdersPage() {
                 </div>
 
                 {status === 'PENDING' && (
-                  <div className="mt-2 flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleStatusUpdate(order.id, 'CANCELLED', 'Store rejected order due to capacity')}
-                      disabled={isLoadingThis}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                    >
-                      <XCircle className="h-3 w-3" /> Reject
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusUpdate(order.id, 'CONFIRMED', 'Store accepted order')}
-                      disabled={isLoadingThis}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3 w-3" /> {isLoadingThis ? 'Saving...' : 'Accept'}
-                    </button>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-amber-100/60 pt-2 bg-amber-50/50 -mx-3.5 -mb-3.5 p-3 rounded-b-2xl">
+                    <span className="text-[10px] text-amber-800 font-semibold flex items-center gap-1">
+                      <Clock className="h-3 w-3 text-amber-600" /> Accept to call delivery partner
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStatusUpdate(order.id, 'CANCELLED', 'Store rejected order due to capacity')}
+                        disabled={isLoadingThis}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <XCircle className="h-3 w-3" /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStatusUpdate(order.id, 'CONFIRMED', 'Store accepted order')}
+                        disabled={isLoadingThis}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
+                      >
+                        <CheckCircle2 className="h-3 w-3" /> {isLoadingThis ? 'Accepting...' : 'Accept & Call Rider'}
+                      </button>
+                    </div>
                   </div>
                 )}
                 {status === 'CONFIRMED' && (

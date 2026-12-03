@@ -1,5 +1,105 @@
 [
   {
+    "id": "ord-1795269741784",
+    "orderNumber": "PRN-20261121-5466",
+    "timestamp": "2026-11-21T14:02:21.785Z",
+    "customer": {
+      "userId": "demo-customer-id",
+      "name": "Prerna Panel Customer",
+      "email": "customer@gmail.com",
+      "phone": "+91 99887 00000"
+    },
+    "store": {
+      "storeId": "store-1",
+      "name": "Sunrise Fresh Market",
+      "address": "Shop 14-16, Galleria Market, DLF Phase 4, Gurugram",
+      "latitude": 28.4595,
+      "longitude": 77.0266
+    },
+    "deliveryAddress": {
+      "label": "Current GPS Location",
+      "street": "Rewari, Haryana",
+      "city": "Rewari",
+      "state": "Haryana",
+      "postalCode": "123110",
+      "latitude": 28.18515,
+      "longitude": 76.62375
+    },
+    "items": [
+      {
+        "productId": "prod-1",
+        "name": "Shimla Fresh Royal Apples",
+        "price": 180,
+        "quantity": 2,
+        "subtotal": 360,
+        "unit": "1 kg (approx 4-5 pcs)"
+      }
+    ],
+    "billing": {
+      "subtotal": 360,
+      "deliveryFee": 25,
+      "tax": 18,
+      "totalAmount": 403
+    },
+    "payment": {
+      "transactionId": "TXN_PAY_69741783",
+      "method": "COD",
+      "status": "COMPLETED",
+      "paidAt": "2026-11-21T14:02:21.783Z"
+    },
+    "orderStatus": "CONFIRMED"
+  },
+  {
+    "id": "ord-1795266124373",
+    "orderNumber": "PRN-20261121-4799",
+    "timestamp": "2026-11-21T13:02:04.373Z",
+    "customer": {
+      "userId": "demo-customer-id",
+      "name": "Prerna Panel Customer",
+      "email": "customer@gmail.com",
+      "phone": "+91 99887 00000"
+    },
+    "store": {
+      "storeId": "store-1",
+      "name": "Sunrise Fresh Market",
+      "address": "Shop 14-16, Galleria Market, DLF Phase 4, Gurugram",
+      "latitude": 28.4595,
+      "longitude": 77.0266
+    },
+    "deliveryAddress": {
+      "label": "Current GPS Location",
+      "street": "Rewari, Haryana",
+      "city": "Rewari",
+      "state": "Haryana",
+      "postalCode": "123110",
+      "latitude": 28.18515,
+      "longitude": 76.62375
+    },
+    "items": [
+      {
+        "productId": "prod-1",
+        "name": "Shimla Fresh Royal Apples",
+        "price": 180,
+        "quantity": 2,
+        "subtotal": 360,
+        "unit": "1 kg (approx 4-5 pcs)"
+      }
+    ],
+    "billing": {
+      "subtotal": 360,
+      "deliveryFee": 25,
+      "tax": 18,
+      "totalAmount": 403
+    },
+    "payment": {
+      "transactionId": "TXN_PAY_66124373",
+      "method": "COD",
+      "status": "COMPLETED",
+      "paidAt": "2026-11-21T13:02:04.373Z"
+    },
+    "orderStatus": "CONFIRMED"
+  },
+  {
     "id": "ord-1794390484620",
     "orderNumber": "PRN-20261111-7212",
     "timestamp": "2026-11-11T09:48:04.620Z",
@@ -714,15 +814,17 @@
       "status": "COMPLETED",
       "paidAt": "2026-10-19T18:07:14.006Z"
     },
-    "orderStatus": "OUT_FOR_DELIVERY",
+    "orderStatus": "DELIVERED",
     "deliveryAssignment": {
       "riderName": "Ramesh Kumar (Electric Bike)",
       "riderPhone": "+91 91234 99999",
       "vehicle": "Ather 450X - DL 01 EX 2026",
-      "status": "OUT_FOR_DELIVERY",
-      "currentLat": 28.4645,
-      "currentLng": 77.0345,
-      "estimatedDeliveryMins": 8
+      "status": "DELIVERED",
+      "currentLat": 28.227253872007317,
+      "currentLng": 76.63065388046812,
+      "estimatedDeliveryMins": 8,
+      "assignedAt": "2026-11-21T12:34:01.031Z",
+      "deliveredAt": "2026-11-21T12:34:33.107Z"
     }
   }
 ]

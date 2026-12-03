@@ -32,6 +32,9 @@ import {
   Play,
   Pause,
   RotateCcw,
+  Settings,
+  User,
+  Save,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/store/useAuthStore';
@@ -41,8 +44,17 @@ import { useRiderSocket } from '@/lib/hooks/useRiderSocket';
 export default function DeliveryDashboardPage() {
   const { user, isAuthenticated, isLoading, loadProfile } = useAuthStore();
   const [isOnline, setIsOnline] = useState(true);
-  const [activeTab, setActiveTab] = useState<'AVAILABLE' | 'ACTIVE' | 'HISTORY'>('ACTIVE');
+  const [activeTab, setActiveTab] = useState<'AVAILABLE' | 'ACTIVE' | 'HISTORY' | 'SETTINGS'>('ACTIVE');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    phone: '',
+    vehicleType: 'Motorcycle',
+    vehicleNumber: '',
+    isAvailable: true,
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   // Real-device GPS streaming is opt-in and is paused while the virtual demo rider is running,
   // so real GPS and the clearly-labelled simulation never mix on the customer's map.
   const [isContinuousBroadcasting, setIsContinuousBroadcasting] = useState(false);
@@ -98,6 +110,28 @@ export default function DeliveryDashboardPage() {
     enabled: isAuthenticated && user?.role === 'DELIVERY_PARTNER' && activeTab === 'HISTORY',
   });
 
+  // 4. Fetch delivery partner profile & vehicle settings
+  const {
+    data: deliveryProfile,
+    refetch: refetchProfile,
+  } = useQuery({
+    queryKey: ['delivery-profile'],
+    queryFn: () => api.get('/delivery/profile'),
+    enabled: isAuthenticated && user?.role === 'DELIVERY_PARTNER',
+  });
+
+  useEffect(() => {
+    if (!deliveryProfile) return;
+    setIsOnline(deliveryProfile.isAvailable ?? true);
+    setProfileForm({
+      name: deliveryProfile.user?.name || user?.name || '',
+      phone: deliveryProfile.user?.phone || user?.phone || '',
+      vehicleType: deliveryProfile.vehicleType || 'Motorcycle',
+      vehicleNumber: deliveryProfile.vehicleNumber || '',
+      isAvailable: deliveryProfile.isAvailable ?? true,
+    });
+  }, [deliveryProfile, user?.name, user?.phone]);
+
   // Active order ID for socket room (derived after queries are declared)
   const activeOrderId = activeDeliveries[0]?.order?.id ?? null;
 
@@ -139,14 +173,14 @@ export default function DeliveryDashboardPage() {
               speed,
               orderId: activeOrderId,
             });
-          } catch {}
+          } catch { }
         },
         (err) => {
           // Graceful fallback to periodic simulated or hub ping if browser denies background GPS
         },
         { enableHighAccuracy: true, maximumAge: 3000, timeout: 5000 },
       );
-    } catch {}
+    } catch { }
 
     return () => {
       if (watchId !== undefined && navigator.geolocation) {
@@ -224,7 +258,7 @@ export default function DeliveryDashboardPage() {
             orderId: activeDeliveries[0]?.order?.id,
           });
           await refetchActive();
-        } catch {}
+        } catch { }
         setIsUpdatingGps(false);
       },
       (err) => {
@@ -250,7 +284,43 @@ export default function DeliveryDashboardPage() {
     );
   }
 
-  const partnerProfile = user.deliveryPartner;
+  const partnerProfile = deliveryProfile || user.deliveryPartner;
+
+  const handleToggleAvailability = async () => {
+    try {
+      const updated = await api.patch('/delivery/availability');
+      if (typeof updated?.isAvailable === 'boolean') {
+        setIsOnline(updated.isAvailable);
+        setProfileForm((prev) => ({ ...prev, isAvailable: updated.isAvailable }));
+      } else {
+        setIsOnline((prev) => !prev);
+      }
+      await refetchProfile();
+    } catch {
+      setIsOnline((prev) => !prev);
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileMsg(null);
+    try {
+      await api.patch('/delivery/profile', {
+        name: profileForm.name.trim(),
+        phone: profileForm.phone.trim(),
+        vehicleType: profileForm.vehicleType.trim(),
+        vehicleNumber: profileForm.vehicleNumber.trim().toUpperCase(),
+        isAvailable: profileForm.isAvailable,
+      });
+      await Promise.all([refetchProfile(), loadProfile()]);
+      setProfileMsg({ type: 'success', text: 'Rider profile & vehicle details saved to database!' });
+    } catch (err: any) {
+      setProfileMsg({ type: 'error', text: err.message || 'Failed to save rider settings.' });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   // ── Derived stats ────────────────────────────────────────────────────
   const todayDeliveries = deliveryHistory.filter((h: any) => {
@@ -277,18 +347,16 @@ export default function DeliveryDashboardPage() {
             </div>
             {/* Online indicator dot */}
             <span
-              className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white shadow transition-colors duration-300 ${
-                isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'
-              }`}
+              className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white shadow transition-colors duration-300 ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'
+                }`}
             />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
-                isOnline
+              <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${isOnline
                   ? 'text-purple-700 bg-purple-50 border-purple-200'
                   : 'text-gray-500 bg-gray-100 border-gray-200'
-              }`}>
+                }`}>
                 {isOnline ? 'Online · Active Rider' : 'Offline · Invisible'}
               </span>
               {(isFetchingActive || isFetchingAvailable) && (
@@ -298,10 +366,10 @@ export default function DeliveryDashboardPage() {
               )}
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-[#6B3A0A] tracking-tight mt-0.5">
-              {user.name}
+              {deliveryProfile?.user?.name || user.name}
             </h1>
             <p className="text-xs text-[#8C6D53]">
-              {partnerProfile?.vehicleNumber || 'EV Scooter DL 01 EX 2026'} • DLF Hub
+              {partnerProfile?.vehicleType || 'Two Wheeler'} · {partnerProfile?.vehicleNumber || 'Vehicle not set'} • DLF Hub
             </p>
           </div>
         </div>
@@ -310,12 +378,11 @@ export default function DeliveryDashboardPage() {
           {/* Online/Offline Toggle */}
           <button
             type="button"
-            onClick={() => setIsOnline(!isOnline)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-2xl border-2 text-xs font-black transition-all duration-300 ${
-              isOnline
+            onClick={handleToggleAvailability}
+            className={`flex items-center gap-2 px-4 py-2 rounded-2xl border-2 text-xs font-black transition-all duration-300 ${isOnline
                 ? 'bg-emerald-50 border-emerald-400 text-emerald-700 hover:bg-emerald-100'
                 : 'bg-gray-100 border-gray-300 text-gray-500 hover:bg-gray-200'
-            }`}
+              }`}
           >
             {isOnline ? (
               <><ToggleRight className="w-4 h-4" /> Go Offline</>
@@ -328,11 +395,10 @@ export default function DeliveryDashboardPage() {
           <div className="flex items-center bg-[#FAF3EB] p-1 rounded-2xl border border-[#F0DEC8] overflow-x-auto">
             <button
               onClick={() => setActiveTab('AVAILABLE')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 ${
-                activeTab === 'AVAILABLE'
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 ${activeTab === 'AVAILABLE'
                   ? 'bg-[#D9700F] text-white shadow-sm'
                   : 'text-[#6B3A0A] hover:text-[#D9700F]'
-              }`}
+                }`}
             >
               <span>Requests</span>
               {availableOrders.length > 0 && (
@@ -343,11 +409,10 @@ export default function DeliveryDashboardPage() {
             </button>
             <button
               onClick={() => setActiveTab('ACTIVE')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 ${
-                activeTab === 'ACTIVE'
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 ${activeTab === 'ACTIVE'
                   ? 'bg-[#D9700F] text-white shadow-sm'
                   : 'text-[#6B3A0A] hover:text-[#D9700F]'
-              }`}
+                }`}
             >
               <span>Active</span>
               {activeDeliveries.length > 0 && (
@@ -358,13 +423,22 @@ export default function DeliveryDashboardPage() {
             </button>
             <button
               onClick={() => setActiveTab('HISTORY')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                activeTab === 'HISTORY'
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${activeTab === 'HISTORY'
                   ? 'bg-[#D9700F] text-white shadow-sm'
                   : 'text-[#6B3A0A] hover:text-[#D9700F]'
-              }`}
+                }`}
             >
               Earnings
+            </button>
+            <button
+              onClick={() => setActiveTab('SETTINGS')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 ${activeTab === 'SETTINGS'
+                  ? 'bg-[#D9700F] text-white shadow-sm'
+                  : 'text-[#6B3A0A] hover:text-[#D9700F]'
+                }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Settings</span>
             </button>
           </div>
         </div>
@@ -724,7 +798,7 @@ export default function DeliveryDashboardPage() {
                           disabled={isLoadingThis}
                           className="w-full sm:w-auto px-6 py-2.5 bg-[#D9700F] text-white rounded-2xl text-xs font-black hover:bg-primary-hover shadow-md shadow-orange-500/20 transition-all"
                         >
-                          {isLoadingThis ? 'Updating...' : 'Confirm Store Pickup (PICKED_UP)'}
+                          {isLoadingThis ? 'Updating...' : 'Order Picked (PICKED_UP)'}
                         </button>
                       )}
 
@@ -870,6 +944,130 @@ export default function DeliveryDashboardPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 4: Rider Profile & Vehicle Settings */}
+      {activeTab === 'SETTINGS' && (
+        <form
+          onSubmit={handleSaveProfile}
+          className="bg-white rounded-3xl p-6 border border-[#F0DEC8] shadow-card space-y-5"
+        >
+          <div className="flex items-center justify-between border-b border-[#F7E3CF] pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-[#FFF2E5] text-[#D9700F] flex items-center justify-center">
+                <User className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-black text-[#6B3A0A]">Rider Profile & Vehicle Settings</h2>
+                <p className="text-xs text-[#8C6D53]">
+                  Update your contact details, vehicle type, and registration number shown to customers.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {profileMsg && (
+            <div
+              className={`p-3 rounded-2xl text-xs font-bold border ${
+                profileMsg.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              {profileMsg.text}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-[#6B3A0A] mb-1.5">Full Name</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={profileForm.name}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder="e.g. Vikram Singh"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#F0DEC8] bg-[#FAF3EB]/40 text-xs font-semibold text-[#2D1B0D] outline-none focus:border-[#D9700F]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#6B3A0A] mb-1.5">Phone Number</label>
+              <input
+                type="tel"
+                required
+                minLength={7}
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, phone: e.target.value }))}
+                placeholder="e.g. +91 9876543213"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#F0DEC8] bg-[#FAF3EB]/40 text-xs font-semibold text-[#2D1B0D] outline-none focus:border-[#D9700F]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#6B3A0A] mb-1.5">Vehicle Type</label>
+              <select
+                value={profileForm.vehicleType}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, vehicleType: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#F0DEC8] bg-[#FAF3EB]/40 text-xs font-semibold text-[#2D1B0D] outline-none focus:border-[#D9700F]"
+              >
+                <option value="Motorcycle">Motorcycle</option>
+                <option value="EV Bike">EV Bike</option>
+                <option value="Scooter">Scooter</option>
+                <option value="Electric Scooter">Electric Scooter</option>
+                <option value="Bicycle">Bicycle</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#6B3A0A] mb-1.5">Vehicle Registration Number</label>
+              <input
+                type="text"
+                value={profileForm.vehicleNumber}
+                onChange={(e) =>
+                  setProfileForm((prev) => ({ ...prev, vehicleNumber: e.target.value.toUpperCase() }))
+                }
+                placeholder="e.g. HR-26-EE-1024"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#F0DEC8] bg-[#FAF3EB]/40 text-xs font-semibold uppercase text-[#2D1B0D] outline-none focus:border-[#D9700F]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#6B3A0A] mb-1.5">Account Email</label>
+              <input
+                type="email"
+                disabled
+                value={deliveryProfile?.user?.email || user?.email || ''}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#F0DEC8] bg-gray-100 text-xs text-gray-500 cursor-not-allowed"
+              />
+            </div>
+
+            <div className="flex items-center justify-between p-3.5 rounded-xl border border-[#F0DEC8] bg-[#FAF3EB]/40">
+              <div>
+                <span className="block text-xs font-bold text-[#6B3A0A]">Accepting Deliveries</span>
+                <span className="text-[11px] text-[#8C6D53]">Mark yourself online for new requests</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={profileForm.isAvailable}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, isAvailable: e.target.checked }))}
+                className="w-4 h-4 accent-[#D9700F] cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2 border-t border-[#F7E3CF]">
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="px-6 py-2.5 bg-[#D9700F] hover:bg-[#b85b06] text-white rounded-2xl text-xs font-black shadow-md shadow-orange-500/20 transition-all flex items-center gap-2 disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              <span>{savingProfile ? 'Saving...' : 'Save Rider Settings'}</span>
+            </button>
+          </div>
+        </form>
       )}
     </div>
   );

@@ -122,8 +122,8 @@ export function DeliveryRouteSimulator({
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastEmitRef = useRef(0);
   const mountedRef = useRef(true);
-  const autoStartRef = useRef(false);
   const completionSentRef = useRef(false);
+  const [pickingOrder, setPickingOrder] = useState(false);
 
   const clearTick = useCallback(() => {
     if (tickRef.current) {
@@ -327,23 +327,28 @@ export function DeliveryRouteSimulator({
     }
   }, [orderStatus, clearTick]);
 
-  // Start automatically once acceptance has loaded the saved GPS points and OSRM route.
+  const handleMarkPicked = async () => {
+    if (pickingOrder || orderStatus !== 'ASSIGNED') return;
+    setStartError(null);
+    setPickingOrder(true);
+    const ok = await onUpdateStatus(orderId, 'PICKED_UP', 'Rider picked up package at store');
+    if (mountedRef.current) {
+      setPickingOrder(false);
+      if (!ok) setStartError('Could not mark order as picked. Please retry.');
+    }
+  };
+
+  // Start simulation manually only after the rider has picked up the order.
   const startSimulation = async () => {
     if (!route || !startPoint || isSimulating || starting || tickRef.current) return;
+    if (!['PICKED_UP', 'OUT_FOR_DELIVERY'].includes(orderStatus)) {
+      setStartError('Please mark "Order Picked" before starting simulation.');
+      return;
+    }
     setStartError(null);
     setStarting(true);
 
-    let status = orderStatus;
-    if (status === 'ASSIGNED') {
-      const ok = await onUpdateStatus(orderId, 'PICKED_UP', 'Demo workflow: rider collected the order after acceptance');
-      if (!ok) {
-        setStarting(false);
-        setStartError('Could not start the rider route. Please retry.');
-        return;
-      }
-      status = 'PICKED_UP';
-    }
-    if (status === 'PICKED_UP') {
+    if (orderStatus === 'PICKED_UP') {
       const ok = await onUpdateStatus(orderId, 'OUT_FOR_DELIVERY', 'Demo workflow: rider is on the way');
       if (!ok) {
         setStarting(false);
@@ -354,8 +359,7 @@ export function DeliveryRouteSimulator({
     if (!mountedRef.current) return;
 
     const total = routeLength(route);
-    const parsedStart = assignedAt ? new Date(assignedAt).getTime() : Date.now();
-    const simulationStart = Number.isFinite(parsedStart) ? parsedStart : Date.now();
+    const simulationStart = Date.now();
     const virtualSpeedKmh = Math.round((total / (SIMULATION_DURATION_MS / 1000)) * 3.6);
     lastEmitRef.current = 0;
     completionSentRef.current = false;
@@ -418,9 +422,6 @@ export function DeliveryRouteSimulator({
     if (!completionSentRef.current) tickRef.current = setInterval(tick, TICK_MS);
   };
 
-  const startSimulationRef = useRef(startSimulation);
-  startSimulationRef.current = startSimulation;
-
   const canStart =
     gpsState === 'ok' &&
     routeState === 'ready' &&
@@ -428,13 +429,7 @@ export function DeliveryRouteSimulator({
     !isSimulating &&
     !starting &&
     !completed &&
-    ['ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(orderStatus);
-
-  useEffect(() => {
-    if (!canStart || autoStartRef.current) return;
-    autoStartRef.current = true;
-    void startSimulationRef.current();
-  }, [canStart, orderId]);
+    ['PICKED_UP', 'OUT_FOR_DELIVERY'].includes(orderStatus);
 
   const statusLabel = completed
     ? 'Reached Destination'
@@ -583,6 +578,17 @@ export function DeliveryRouteSimulator({
 
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-2">
+        {orderStatus === 'ASSIGNED' && (
+          <button
+            type="button"
+            onClick={handleMarkPicked}
+            disabled={pickingOrder}
+            className="px-5 py-2.5 bg-[#D9700F] hover:bg-[#b85b06] text-white rounded-2xl text-xs font-black shadow-md shadow-orange-500/20 transition-all flex items-center gap-1.5 disabled:opacity-70"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{pickingOrder ? 'Marking Picked...' : 'Order Picked'}</span>
+          </button>
+        )}
         {canStart && (
           <button
             type="button"
@@ -591,8 +597,13 @@ export function DeliveryRouteSimulator({
             className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black shadow-md shadow-emerald-500/20 transition-all flex items-center gap-1.5 disabled:opacity-70"
           >
             <Play className="w-3.5 h-3.5" />
-            <span>{starting ? 'Starting...' : 'Start Demo Tracking'}</span>
+            <span>{starting ? 'Starting...' : 'Start Simulation'}</span>
           </button>
+        )}
+        {orderStatus === 'ASSIGNED' && (
+          <span className="text-[11px] font-semibold text-[#8C6D53]">
+            Collect the parcel from store and click <b>Order Picked</b> first to unlock simulation.
+          </span>
         )}
         {completed && (
           <button

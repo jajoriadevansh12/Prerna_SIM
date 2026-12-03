@@ -310,7 +310,7 @@ class DatasetStoreManager {
         status: 'COMPLETED',
         paidAt: new Date().toISOString(),
       },
-      orderStatus: 'CONFIRMED',
+      orderStatus: 'PENDING',
     };
 
     // Atomically decrement stock for purchased items
