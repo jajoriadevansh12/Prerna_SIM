@@ -57,9 +57,10 @@ export class ShopkeeperService {
 
   async updateStoreProfile(userId: string, dto: UpdateStoreDto) {
     const store = await this.getShopkeeperStore(userId);
+    const datasetKey = (store as any).slug || store.id;
 
     // Always update datasetStore so data/stores_dataset.json is updated in real time
-    datasetStore.updateStore(store.id, {
+    datasetStore.updateStore(datasetKey, {
       ...(dto.name ? { name: dto.name } : {}),
       ...(dto.description !== undefined ? { description: dto.description } : {}),
       address: dto.address,
@@ -73,32 +74,28 @@ export class ShopkeeperService {
     });
 
     if (!this.prisma.isConnected) {
-      return datasetStore.getStoreById(store.id) || store;
+      return datasetStore.getStoreById(datasetKey) || store;
     }
 
-    try {
-      const updated = await this.prisma.store.update({
-        where: { id: store.id },
-        data: {
-          ...(dto.name ? { name: dto.name } : {}),
-          ...(dto.description !== undefined ? { description: dto.description } : {}),
-          address: dto.address,
-          city: dto.city,
-          state: dto.state,
-          postalCode: dto.postalCode,
-          ...(dto.phone ? { phone: dto.phone } : {}),
-          latitude: dto.latitude,
-          longitude: dto.longitude,
-          deliveryRadiusKm: dto.deliveryRadiusKm,
-          ...(dto.bannerUrl ? { bannerUrl: dto.bannerUrl } : {}),
-          ...(dto.logoUrl ? { logoUrl: dto.logoUrl } : {}),
-        },
-      });
+    const updated = await this.prisma.store.update({
+      where: { id: store.id },
+      data: {
+        ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        address: dto.address,
+        city: dto.city,
+        state: dto.state,
+        postalCode: dto.postalCode,
+        ...(dto.phone ? { phone: dto.phone } : {}),
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        deliveryRadiusKm: dto.deliveryRadiusKm,
+        ...(dto.bannerUrl ? { bannerUrl: dto.bannerUrl } : {}),
+        ...(dto.logoUrl ? { logoUrl: dto.logoUrl } : {}),
+      },
+    });
 
-      return updated;
-    } catch {
-      return datasetStore.getStoreById(store.id) || store;
-    }
+    return updated;
   }
 
   async updateStoreLocation(
@@ -106,6 +103,7 @@ export class ShopkeeperService {
     data: { latitude: number; longitude: number; deliveryRadiusKm?: number; address?: string },
   ) {
     const store = await this.getShopkeeperStore(userId);
+    const datasetKey = (store as any).slug || store.id;
 
     const updateData: any = {};
     if (typeof data.latitude === 'number') updateData.latitude = data.latitude;
@@ -113,9 +111,10 @@ export class ShopkeeperService {
     if (typeof data.deliveryRadiusKm === 'number') updateData.deliveryRadiusKm = data.deliveryRadiusKm;
     if (data.address) updateData.address = data.address;
 
+    datasetStore.updateStore(datasetKey, updateData);
+
     if (!this.prisma.isConnected) {
-      datasetStore.updateStore(store.id, updateData);
-      return datasetStore.getStoreById(store.id) || store;
+      return datasetStore.getStoreById(datasetKey) || store;
     }
 
     return this.prisma.store.update({

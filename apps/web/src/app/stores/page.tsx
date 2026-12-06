@@ -10,6 +10,8 @@ export default function StoresPage() {
   const { data: stores = [], isLoading } = useQuery({
     queryKey: ['stores'],
     queryFn: () => api.get('/stores'),
+    staleTime: 0,
+    refetchInterval: 10000,
   });
 
   return (

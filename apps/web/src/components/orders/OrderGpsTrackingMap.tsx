@@ -39,7 +39,7 @@ const RIDER_ICON_HTML = `<div style="background:#D9700F;color:#fff;border-radius
 const HOME_ICON_HTML = `<div style="background:#059669;color:#fff;border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 4px 10px rgba(5,150,105,.4)">🏠</div>`;
 
 const ANIMATION_MS = 1000;
-const SIMULATION_DURATION_MS = 5 * 60 * 1000;
+const SIMULATION_DURATION_MS = 60 * 1000; // 1 minute live simulation
 
 /**
  * Customer-facing live tracking map. Only rendered after the rider confirms store pickup.
@@ -112,11 +112,10 @@ export function OrderGpsTrackingMap({
   if (routeOrigin) originRef.current = routeOrigin;
   else if (savedOrLivePos && !originRef.current) originRef.current = savedOrLivePos;
 
-  const timeDrivenPos = route && simulationProgress !== null
-    ? pointAtDistance(route, routeLength(route) * simulationProgress).position
-    : null;
-  const livePos = liveEvent?.source === 'SIMULATION' ? savedOrLivePos : timeDrivenPos || savedOrLivePos;
-  const isSimulation = liveEvent?.source === 'SIMULATION' || !!timeDrivenPos;
+  // Keep customer map strictly synced with the rider's live Socket.IO / saved GPS coordinates
+  // so both rider and customer screens move identically along the same road route.
+  const livePos = savedOrLivePos;
+  const isSimulation = liveEvent?.source === 'SIMULATION';
 
   const loadRoute = useCallback(async () => {
     const origin = routeOrigin || originRef.current;
@@ -319,16 +318,19 @@ export function OrderGpsTrackingMap({
   const progressEtaSeconds =
     displayProgress !== null
       ? Math.max(0, Math.round((SIMULATION_DURATION_MS / 1000) * (1 - displayProgress / 100)))
-      : Math.max(0, Math.ceil((SIMULATION_DURATION_MS - elapsedMs) / 1000));
+      : 60;
   const etaSeconds = progressEtaSeconds;
   const formatEtaText = (secs: number) => {
     if (reachedDestination || secs <= 10) return 'Arriving Now';
     if (secs < 60) return `Est. ${secs} sec left`;
-    const mins = Math.floor(secs / 60);
-    const remSecs = secs % 60;
-    return remSecs >= 15 ? `Est. ${mins}m ${remSecs}s left` : `Est. ${Math.max(1, Math.ceil(secs / 60))} min left`;
+    return 'Est. 1 min left';
   };
-  const etaLabel = etaSeconds <= 10 ? 'Arriving Now' : `Reaching in ${Math.max(1, Math.ceil(etaSeconds / 60))} min`;
+  const etaLabel =
+    reachedDestination || etaSeconds <= 10
+      ? 'Arriving Now'
+      : etaSeconds < 60
+      ? `Reaching in ${etaSeconds} sec`
+      : 'Reaching in 1 min';
 
   return (
     <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#F0DEC8] shadow-card space-y-4">

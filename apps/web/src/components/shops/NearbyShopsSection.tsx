@@ -34,6 +34,8 @@ export default function NearbyShopsSection() {
         `/stores/nearby?lat=${latitude}&lng=${longitude}&deliverableOnly=${deliverableOnly}`,
       ),
     enabled: typeof latitude === 'number' && typeof longitude === 'number',
+    staleTime: 0,
+    refetchInterval: 10000,
   });
 
   const stores: any[] = Array.isArray(rawData)

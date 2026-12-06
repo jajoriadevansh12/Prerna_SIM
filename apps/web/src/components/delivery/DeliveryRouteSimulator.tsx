@@ -50,7 +50,7 @@ type RouteState = 'idle' | 'loading' | 'ready' | 'error';
 
 const TICK_MS = 50; // marker animation step
 const EMIT_MS = 1000; // socket broadcast cadence
-const SIMULATION_DURATION_MS = 5 * 60 * 1000;
+const SIMULATION_DURATION_MS = 60 * 1000; // 1 minute live simulation
 
 const RIDER_ICON_HTML = `<div style="background:#D9700F;color:#fff;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;border:3px solid #fff;box-shadow:0 4px 10px rgba(217,112,15,.45)">🏍️</div>`;
 const HOME_ICON_HTML = `<div style="background:#059669;color:#fff;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;border:3px solid #fff;box-shadow:0 4px 10px rgba(5,150,105,.4)">🏠</div>`;
@@ -406,21 +406,16 @@ export function DeliveryRouteSimulator({
         setCompleted(true);
         setProgress(100);
         setRemainingMeters(0);
-        if (!completionSentRef.current) {
-          completionSentRef.current = true;
-          void onUpdateStatus(orderId, 'DELIVERED', 'Demo workflow: virtual rider reached the customer').then((ok) => {
-            if (!ok && mountedRef.current) {
-              completionSentRef.current = false;
-              setStartError('Could not complete the delivery automatically. Please retry.');
-            }
-          });
-        }
       }
     };
 
     tick();
-    if (!completionSentRef.current) tickRef.current = setInterval(tick, TICK_MS);
+    if (!finishedAtStart(total)) tickRef.current = setInterval(tick, TICK_MS);
   };
+
+  function finishedAtStart(total: number) {
+    return total <= 0;
+  }
 
   const canStart =
     gpsState === 'ok' &&
@@ -551,7 +546,15 @@ export function DeliveryRouteSimulator({
           <div className="flex items-center justify-between text-[11px] font-bold text-[#6B3A0A]">
             <span>Route progress: {progress}%</span>
             <span>
-              {remainingMeters !== null ? `${formatDistance(remainingMeters)} remaining` : ''}
+              {(() => {
+                const etaSecs = Math.max(
+                  0,
+                  Math.round((SIMULATION_DURATION_MS / 1000) * (1 - progress / 100)),
+                );
+                if (completed || progress >= 100 || etaSecs <= 10) return 'Arriving Now';
+                if (etaSecs < 60) return `Est. ${etaSecs} sec left`;
+                return `Est. ${Math.max(1, Math.ceil(etaSecs / 60))} min left`;
+              })()}
             </span>
           </div>
           <div className="h-2.5 bg-[#F7E3CF] rounded-full overflow-hidden">
@@ -604,16 +607,6 @@ export function DeliveryRouteSimulator({
           <span className="text-[11px] font-semibold text-[#8C6D53]">
             Collect the parcel from store and click <b>Order Picked</b> first to unlock simulation.
           </span>
-        )}
-        {completed && (
-          <button
-            type="button"
-            onClick={resetToStart}
-            className="px-4 py-2.5 bg-white border border-[#D9700F] text-[#D9700F] hover:bg-[#D9700F] hover:text-white rounded-2xl text-xs font-black transition-all flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Replay Demo</span>
-          </button>
         )}
         {isSimulating && (
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#D9700F] animate-pulse">

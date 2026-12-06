@@ -69,6 +69,38 @@ export class AuthController {
   }
 
   @Public()
+  @Post('firebase')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Login or register using a Firebase ID token (Google Sign-In) with role & profile details' })
+  async firebaseLogin(
+    @Body()
+    body: {
+      idToken: string;
+      role?: 'CUSTOMER' | 'SHOPKEEPER' | 'DELIVERY_PARTNER';
+      phone?: string;
+      vehicleType?: string;
+      vehicleNumber?: string;
+      storeName?: string;
+      storeAddress?: string;
+      storeCity?: string;
+      storePostalCode?: string;
+    },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.firebaseLogin(body);
+    res.cookie('refreshToken', result.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    return {
+      user: result.user,
+      accessToken: result.accessToken,
+    };
+  }
+
+  @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Refresh access token using HttpOnly cookie or body token' })

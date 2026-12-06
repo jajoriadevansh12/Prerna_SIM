@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Store,
   MapPin,
@@ -22,7 +22,8 @@ import InteractiveLocationPicker from '@/components/map/InteractiveLocationPicke
 import GooglePlacesAddressInput from '@/components/map/GooglePlacesAddressInput';
 
 export default function ShopkeeperStoreLocationPage() {
-  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuthStore();
+  const { user, isAuthenticated, isLoading: isAuthLoading, loadProfile } = useAuthStore();
+  const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -143,7 +144,15 @@ export default function ShopkeeperStoreLocationPage() {
       });
 
       setSuccessMessage('Shop location, coordinates, and delivery radius saved successfully!');
-      await refetch();
+      await Promise.all([
+        refetch(),
+        loadProfile(),
+        queryClient.invalidateQueries({ queryKey: ['stores'] }),
+        queryClient.invalidateQueries({ queryKey: ['nearby-stores'] }),
+        queryClient.invalidateQueries({ queryKey: ['shopkeeper-dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['delivery-available'] }),
+        queryClient.invalidateQueries({ queryKey: ['delivery-active'] }),
+      ]);
       setTimeout(() => setSuccessMessage(null), 4000);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to update store settings');

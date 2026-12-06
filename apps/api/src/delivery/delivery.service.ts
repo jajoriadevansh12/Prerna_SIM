@@ -487,7 +487,35 @@ export class DeliveryService {
     orderId: string,
     targetStatus: OrderStatus,
     notes?: string,
+    otp?: string,
   ) {
+    if (targetStatus === OrderStatus.DELIVERED) {
+      let orderNumber: string | undefined;
+      if (!this.prisma.isConnected) {
+        orderNumber = datasetStore.getOrderById(orderId)?.orderNumber;
+      } else {
+        const foundOrder = await this.prisma.order.findUnique({
+          where: { id: orderId },
+          select: { orderNumber: true },
+        });
+        orderNumber = foundOrder?.orderNumber;
+      }
+
+      if (!orderNumber) {
+        throw new NotFoundException('Order not found');
+      }
+
+      const expectedPin = orderNumber.replace(/\D/g, '').slice(-4) || '4829';
+      const extractedFromNotes = notes?.match(/OTP\s+(\d{4})/i)?.[1];
+      const providedPin = (otp || extractedFromNotes || '').trim();
+
+      if (!providedPin || providedPin !== expectedPin) {
+        throw new BadRequestException(
+          'Invalid 4-digit delivery PIN/OTP. Please verify the PIN with the customer.',
+        );
+      }
+    }
+
     const updated = await this.ordersService.updateOrderStatus(
       orderId,
       targetStatus,

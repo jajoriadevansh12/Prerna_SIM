@@ -71,8 +71,9 @@ export class DeliveryController {
     @Param('id') id: string,
     @Body('status') status: OrderStatus,
     @Body('notes') notes?: string,
+    @Body('otp') otp?: string,
   ) {
-    return this.deliveryService.updateDeliveryStatus(user.id, id, status, notes);
+    return this.deliveryService.updateDeliveryStatus(user.id, id, status, notes, otp);
   }
 
   @Patch('availability')

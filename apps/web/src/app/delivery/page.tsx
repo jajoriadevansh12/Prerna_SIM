@@ -55,6 +55,17 @@ export default function DeliveryDashboardPage() {
   });
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+
+  const showToast = (text: string, type: 'success' | 'error' | 'info' = 'info') => {
+    setToastMsg({ type, text });
+  };
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 4500);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
   // Real-device GPS streaming is opt-in and is paused while the virtual demo rider is running,
   // so real GPS and the clearly-labelled simulation never mix on the customer's map.
   const [isContinuousBroadcasting, setIsContinuousBroadcasting] = useState(false);
@@ -212,7 +223,7 @@ export default function DeliveryDashboardPage() {
       await Promise.all([refetchAvailable(), refetchActive()]);
       setActiveTab('ACTIVE');
     } catch (err: any) {
-      alert(err.message || 'Failed to accept delivery request');
+      showToast(err.message || 'Failed to accept delivery request', 'error');
       // Another rider may have taken it - refresh the pool so the stale card disappears
       await refetchAvailable();
     } finally {
@@ -221,14 +232,22 @@ export default function DeliveryDashboardPage() {
   };
 
   // Delivery partner advances delivery lifecycle
-  const handleUpdateStatus = async (orderId: string, status: string, notes?: string): Promise<boolean> => {
+  const handleUpdateStatus = async (
+    orderId: string,
+    status: string,
+    notes?: string,
+    otp?: string,
+  ): Promise<boolean> => {
     setActionLoading(orderId);
     try {
-      await api.patch(`/delivery/orders/${orderId}/status`, { status, notes });
+      await api.patch(`/delivery/orders/${orderId}/status`, { status, notes, otp });
       await Promise.all([refetchActive(), refetchHistory()]);
+      if (status === 'DELIVERED') {
+        showToast('OTP verified! Order marked as DELIVERED.', 'success');
+      }
       return true;
     } catch (err: any) {
-      alert(err.message || 'Status transition failed');
+      showToast(err.message || 'Status transition failed', 'error');
       return false;
     } finally {
       setActionLoading(null);
@@ -238,7 +257,7 @@ export default function DeliveryDashboardPage() {
   // Real device GPS fetch via HTML5 Geolocation API
   const handleFetchRealGps = () => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      showToast('Geolocation is not supported by your browser.', 'error');
       return;
     }
 
@@ -338,6 +357,20 @@ export default function DeliveryDashboardPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+      {toastMsg && (
+        <div
+          className={`fixed top-20 right-4 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-lg text-xs font-bold flex items-center gap-2.5 transition-all ${
+            toastMsg.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : toastMsg.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-amber-50 border-amber-200 text-[#6B3A0A]'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toastMsg.text}</span>
+        </div>
+      )}
       {/* Rider Header Card */}
       <div className="bg-white rounded-3xl p-6 border border-[#F0DEC8] shadow-card flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
@@ -817,7 +850,16 @@ export default function DeliveryDashboardPage() {
                         <div className="flex items-center gap-2 w-full sm:w-auto">
                           <button
                             type="button"
-                            onClick={() => alert(`Broadcasting arrival alert to customer for Order #${ord.orderNumber}!`)}
+                            onClick={() => {
+                              emitLocation({
+                                latitude: currentGps.lat,
+                                longitude: currentGps.lng,
+                                heading: currentHeading,
+                                speed: 0,
+                                stage: 'REACHED_DESTINATION',
+                              });
+                              showToast(`Arrival alert sent to customer for Order #${ord.orderNumber}!`, 'success');
+                            }}
                             className="px-3.5 py-2.5 bg-amber-100 text-[#D9700F] rounded-2xl text-xs font-bold hover:bg-amber-200 transition-all"
                           >
                             I Have Arrived
@@ -836,11 +878,11 @@ export default function DeliveryDashboardPage() {
                               <button
                                 onClick={() => {
                                   const entered = deliveryOtp[ord.id]?.trim();
-                                  if (!entered) {
-                                    alert('Please enter delivery confirmation OTP (e.g. 1234)');
+                                  if (!entered || entered.length !== 4) {
+                                    showToast('Please enter the 4-digit delivery PIN from the customer', 'error');
                                     return;
                                   }
-                                  handleUpdateStatus(ord.id, 'DELIVERED', `Delivered with OTP ${entered}`);
+                                  handleUpdateStatus(ord.id, 'DELIVERED', `Delivered with OTP ${entered}`, entered);
                                 }}
                                 disabled={isLoadingThis}
                                 className="px-4 py-2.5 bg-emerald-600 text-white rounded-2xl text-xs font-black hover:bg-emerald-700 shadow-md shadow-emerald-500/20 transition-all flex items-center gap-1"
